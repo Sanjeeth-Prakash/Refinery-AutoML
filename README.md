@@ -5,9 +5,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 
-An LLM-driven AutoML agent that autonomously selects, trains, compares, and tunes machine learning models on any CSV dataset — no data science expertise required.
+LLM agent that selects, trains, compares, and tunes ML models on a CSV via tool-calling.
 
-**[Try it live →](https://refinery-automl.streamlit.app)**
+[Live demo](https://refinery-automl.streamlit.app)
 
 ---
 
@@ -15,11 +15,9 @@ An LLM-driven AutoML agent that autonomously selects, trains, compares, and tune
 
 ![Refinery dashboard overview](docs/dashboard.png)
 
-Every run is persisted and browsable — filter by status, sort by score, drill into any run to see the full model comparison chart, cross-validation results, agent decision log, and download the trained `.pkl` artifact.
+Runs are persisted in SQLite and browsable — filter by status, sort by score, drill into a run for the model comparison chart, CV results, agent decision log, and `.pkl` download.
 
 ![Model comparison chart and results](docs/dashboard-detail.png)
-
-The model comparison chart shows each algorithm's best cross-validation score, with the winner highlighted. If the agent retrains a model multiple times while tuning hyperparameters, only its best attempt is plotted — the full attempt count stays in the results table.
 
 ```bash
 streamlit run ui/app.py
@@ -97,15 +95,13 @@ graph LR
 
 ## What the agent does
 
-Traditional AutoML brute-forces every algorithm. Refinery uses an LLM as the reasoning layer:
-
-1. **Reads** dataset stats — rows, features, types, missing values
-2. **Decides** which algorithms to try based on data characteristics
-3. **Trains** each model using 5-fold cross-validation
-4. **Compares** results and identifies the winner
-5. **Tunes** the best model's hyperparameters
-6. **Rejects** tuned variants that perform worse than the baseline
-7. **Saves** the final deployable Pipeline as a `.pkl`
+1. Reads dataset stats — rows, features, types, missing values
+2. Picks algorithms based on those stats
+3. Trains each with 5-fold cross-validation
+4. Compares results, picks the winner
+5. Tunes the winner's hyperparameters
+6. Keeps the tuned version only if it scores higher than the baseline
+7. Saves the final Pipeline as a `.pkl`
 
 ---
 
@@ -129,7 +125,7 @@ Traditional AutoML brute-forces every algorithm. Refinery uses an LLM as the rea
 | Diabetes | 442 | Regression | Ridge | R² = 0.4823 |
 | California Housing | 200 | Regression | Ridge | R² = 0.5538 |
 
-Reproduce with `python benchmark/run_all.py`.
+Run with `python benchmark/run_all.py`.
 
 ---
 
@@ -163,7 +159,7 @@ GEMINI_API_KEYS=key1,key2
 LLM_PROVIDER=groq
 ```
 
-Multiple keys are automatically rotated. Rate-limited keys go on cooldown; the pool switches to the next key instantly.
+Comma-separate multiple keys per provider. Rate-limited keys go on cooldown and the pool rotates to the next one.
 
 ---
 
@@ -172,22 +168,33 @@ Multiple keys are automatically rotated. Rate-limited keys go on cooldown; the p
 ```
 Refinery-AutoML/
 ├── agent/
-│   ├── orchestrator.py   # LLM agent loop (Groq + Gemini)
-│   ├── key_pool.py       # Multi-key rotation with per-key cooldowns
-│   ├── prompts.py        # System prompt and compaction prompt
-│   └── compactor.py      # Token counting and history compression
+│   ├── orchestrator.py   # agent loop (Groq + Gemini)
+│   ├── key_pool.py       # multi-key rotation, per-key cooldowns
+│   ├── prompts.py        # system prompt, compaction prompt
+│   └── compactor.py      # history compression
 ├── ml/
-│   └── trainer.py        # sklearn Pipeline · 5-fold CV · plot generation
+│   └── trainer.py        # sklearn Pipeline, 5-fold CV
 ├── storage/
-│   └── database.py       # SQLite schema and query helpers
+│   └── database.py       # SQLite schema and queries
 ├── ui/
 │   └── app.py            # Streamlit dashboard
+├── tests/                # pytest suite (17 tests)
 ├── benchmark/
-│   └── datasets/         # Sample CSV files
-├── config.py             # Central settings loaded from .env
+│   ├── datasets/
+│   └── run_all.py
+├── config.py
 ├── main.py               # CLI entry point
 └── requirements.txt
 ```
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest tests/ -v
+```
+
+17 tests covering key rotation, training/preprocessing, and database CRUD. CI runs them on every push.
 
 ---
 
