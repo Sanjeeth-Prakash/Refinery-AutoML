@@ -80,6 +80,16 @@ def get_run_models(run_id: str):
     return [dict(r) for r in rows]
 
 
+def update_task_type(run_id: str, task_type: str):
+    conn = get_connection()
+    conn.execute(
+        "UPDATE runs SET task_type=?, updated_at=? WHERE run_id=? AND task_type='unknown'",
+        (task_type, datetime.now().isoformat(), run_id)
+    )
+    conn.commit()
+    conn.close()
+
+
 def update_best_model(run_id: str, model_name: str, score: float):
     conn = get_connection()
     conn.execute(

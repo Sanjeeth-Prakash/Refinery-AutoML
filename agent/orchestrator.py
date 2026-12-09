@@ -4,7 +4,7 @@ import time
 import uuid
 from agent.prompts import SYSTEM_PROMPT, COMPACTION_PROMPT
 from agent.compactor import should_compact
-from storage.database import init_db, save_run, update_best_model, get_run_models, save_model, log_step as db_log_step
+from storage.database import init_db, save_run, update_best_model, update_task_type, get_run_models, save_model, log_step as db_log_step
 from ml.trainer import train_model, get_dataset_summary, load_and_preprocess
 from agent.key_pool import KeyPool
 from config import GEMINI_API_KEYS, GEMINI_MODEL, GROQ_API_KEYS, GROQ_MODEL, LLM_PROVIDER
@@ -36,8 +36,12 @@ def tool_train_model(model_name: str, task_type: str, model_params: str = "{}") 
     X, y = load_and_preprocess(ctx["dataset_path"], ctx["target_column"])
     artifact_path, metrics = train_model(ctx["run_id"], model_name, params, X, y, task_type)
     if artifact_path:
+        update_task_type(ctx["run_id"], task_type)
         save_model(ctx["run_id"], model_name, params, metrics, artifact_path, "")
-    return {"model_name": model_name, "metrics": metrics, "artifact_path": artifact_path}
+        return {"model_name": model_name, "metrics": metrics, "artifact_path": artifact_path}
+    supported = "LogisticRegression, RandomForest, GradientBoosting, XGBoost, KNN, SVM" if task_type == "classification" \
+        else "Ridge, RandomForest, GradientBoosting, XGBoost, SVM"
+    return {"error": f"'{model_name}' is not supported for {task_type}. Supported models: {supported}"}
 
 
 def tool_compare_models() -> list:

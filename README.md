@@ -100,9 +100,16 @@ Traditional AutoML brute-forces every algorithm. Refinery uses an LLM as the rea
 
 ## Benchmark
 
-| Dataset | Task | Best Model | CV Score |
-|---|---|---|---|
-| Titanic (50 rows) | Classification | XGBoost | F1 = 0.919 |
+| Dataset | Rows | Task | Best Model | CV Score |
+|---|---|---|---|---|
+| Titanic | 50 | Classification | XGBoost | F1 = 0.9192 |
+| Iris | 150 | Classification | GradientBoosting | F1 = 0.9666 |
+| Wine | 178 | Classification | LogisticRegression | F1 = 0.9889 |
+| Breast Cancer | 569 | Classification | LogisticRegression | F1 = 0.9806 |
+| Diabetes | 442 | Regression | Ridge | R² = 0.4823 |
+| California Housing | 200 | Regression | Ridge | R² = 0.5538 |
+
+Reproduce with `python benchmark/run_all.py`.
 
 ---
 

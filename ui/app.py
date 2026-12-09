@@ -392,17 +392,28 @@ else:
     st.markdown(panel_meta_html, unsafe_allow_html=True)
 
     if models:
-        models_data = []
+        all_attempts = []
         for m in models:
             metrics = json.loads(m["metrics"])
-            models_data.append({
+            all_attempts.append({
                 "model": m["model_name"],
                 "cv_mean": metrics.get("cv_mean", 0),
                 "cv_std": metrics.get("cv_std", 0),
                 "scoring": metrics.get("scoring", "—"),
                 "artifact": m["artifact_path"],
             })
-        scoring = models_data[0]["scoring"]
+        scoring = all_attempts[0]["scoring"]
+
+        # The agent may retrain the same model several times while tuning —
+        # keep only each model's best attempt for the chart/table, but
+        # remember how many attempts it took.
+        best_by_model = {}
+        attempt_counts = {}
+        for a in all_attempts:
+            attempt_counts[a["model"]] = attempt_counts.get(a["model"], 0) + 1
+            if a["model"] not in best_by_model or a["cv_mean"] > best_by_model[a["model"]]["cv_mean"]:
+                best_by_model[a["model"]] = a
+        models_data = list(best_by_model.values())
 
         chart_col, table_col = st.columns([1.3, 1])
         with chart_col:
@@ -414,7 +425,8 @@ else:
         with table_col:
             st.markdown('<div class="rf-subhead">Results</div>', unsafe_allow_html=True)
             df = pd.DataFrame(models_data)[["model", "cv_mean", "cv_std"]]
-            df.columns = ["Model", "CV Mean", "CV Std"]
+            df["attempts"] = df["model"].map(attempt_counts)
+            df.columns = ["Model", "CV Mean", "CV Std", "Attempts"]
             df = df.sort_values("CV Mean", ascending=False).reset_index(drop=True)
             df["CV Mean"] = df["CV Mean"].apply(lambda x: f"{x:.4f}")
             df["CV Std"] = df["CV Std"].apply(lambda x: f"{x:.4f}")
