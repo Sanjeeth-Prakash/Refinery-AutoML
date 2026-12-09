@@ -13,9 +13,13 @@ An LLM-driven AutoML agent that autonomously selects, trains, compares, and tune
 
 ## Dashboard
 
-![Refinery dashboard](docs/dashboard.png)
+![Refinery dashboard overview](docs/dashboard.png)
 
 Every run is persisted and browsable — filter by status, sort by score, drill into any run to see the full model comparison chart, cross-validation results, agent decision log, and download the trained `.pkl` artifact.
+
+![Model comparison chart and results](docs/dashboard-detail.png)
+
+The model comparison chart shows each algorithm's best cross-validation score, with the winner highlighted. If the agent retrains a model multiple times while tuning hyperparameters, only its best attempt is plotted — the full attempt count stays in the results table.
 
 ```bash
 streamlit run ui/app.py
