@@ -44,8 +44,9 @@ def load_and_preprocess(dataset_path: str, target_column: str):
     X = df.drop(columns=[target_column])
     y = df[target_column]
 
-    # Encode categoricals
-    for col in X.select_dtypes(include="object").columns:
+    # Encode categoricals — explicit dtypes avoid relying on pandas'
+    # deprecated behavior of folding "string" into "object" selection
+    for col in X.select_dtypes(include=["object", "string"]).columns:
         X[col] = LabelEncoder().fit_transform(X[col].astype(str))
 
     if y.dtype == object:
