@@ -1,10 +1,13 @@
 # Refinery AutoML
 
+[![Live Demo](https://img.shields.io/badge/demo-live-brightgreen.svg)](https://refinery-automl.streamlit.app)
 [![Tests](https://github.com/Sanjeeth-Prakash/Refinery-AutoML/actions/workflows/tests.yml/badge.svg)](https://github.com/Sanjeeth-Prakash/Refinery-AutoML/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 
 An LLM-driven AutoML agent that autonomously selects, trains, compares, and tunes machine learning models on any CSV dataset — no data science expertise required.
+
+**[Try it live →](https://refinery-automl.streamlit.app)**
 
 ---
 
