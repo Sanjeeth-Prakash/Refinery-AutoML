@@ -1,0 +1,56 @@
+[
+  {
+    "dataset": "Titanic Sample",
+    "rows": 50,
+    "task": "Classification",
+    "best_model": "ERROR",
+    "score": null,
+    "models_tried": 0,
+    "tokens": 0
+  },
+  {
+    "dataset": "Iris",
+    "rows": 150,
+    "task": "Classification",
+    "best_model": "GradientBoosting",
+    "score": 0.9666165413533836,
+    "models_tried": 6,
+    "tokens": 15150
+  },
+  {
+    "dataset": "Wine",
+    "rows": 178,
+    "task": "Classification",
+    "best_model": "LogisticRegression",
+    "score": 0.9889476778365667,
+    "models_tried": 8,
+    "tokens": 20307
+  },
+  {
+    "dataset": "Breast Cancer",
+    "rows": 569,
+    "task": "Classification",
+    "best_model": "LogisticRegression",
+    "score": 0.9806280879164013,
+    "models_tried": 12,
+    "tokens": 41478
+  },
+  {
+    "dataset": "Diabetes",
+    "rows": 442,
+    "task": "Regression",
+    "best_model": "ERROR",
+    "score": null,
+    "models_tried": 0,
+    "tokens": 0
+  },
+  {
+    "dataset": "California Housing",
+    "rows": 200,
+    "task": "Regression",
+    "best_model": "Ridge",
+    "score": 0.553772756400384,
+    "models_tried": 9,
+    "tokens": 23397
+  }
+]

@@ -1,4 +1,5 @@
 import json
+import re
 import time
 import uuid
 from agent.prompts import SYSTEM_PROMPT, COMPACTION_PROMPT
@@ -20,7 +21,18 @@ def tool_get_dataset_summary(dataset_path: str, target_column: str) -> dict:
 
 def tool_train_model(model_name: str, task_type: str, model_params: str = "{}") -> dict:
     ctx = _run_context
-    params = json.loads(model_params) if isinstance(model_params, str) else model_params
+    if isinstance(model_params, str):
+        # LLMs sometimes write Python literals (None/True/False) instead of
+        # JSON (null/true/false) inside the params string — normalize before parsing.
+        cleaned = re.sub(r'\bNone\b', 'null', model_params)
+        cleaned = re.sub(r'\bTrue\b', 'true', cleaned)
+        cleaned = re.sub(r'\bFalse\b', 'false', cleaned)
+        try:
+            params = json.loads(cleaned)
+        except json.JSONDecodeError:
+            params = {}
+    else:
+        params = model_params or {}
     X, y = load_and_preprocess(ctx["dataset_path"], ctx["target_column"])
     artifact_path, metrics = train_model(ctx["run_id"], model_name, params, X, y, task_type)
     if artifact_path:

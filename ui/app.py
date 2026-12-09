@@ -1,6 +1,9 @@
 import sys
+import os
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent.parent))
+_ROOT = str(Path(__file__).resolve().parent.parent)
+sys.path.insert(0, _ROOT)
+os.chdir(_ROOT)
 
 import streamlit as st
 import pandas as pd
@@ -10,201 +13,273 @@ import sqlite3
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import matplotlib.ticker as mticker
 
-from config import DB_PATH, ARTIFACTS_DIR
+from config import DB_PATH
 from storage.database import init_db, get_run_models
 
-# ── Page config ────────────────────────────────────────────────────────────
+st.set_page_config(page_title="Refinery", page_icon=None, layout="wide", initial_sidebar_state="expanded")
 
-st.set_page_config(page_title="Refinery", page_icon="⚗️", layout="wide")
+# ── Palette — grayscale-first, one accent ──────────────────────────────────
 
-# ── Palette (dataviz-validated, light mode) ────────────────────────────────
+INK       = "#1a1a1a"
+INK_SOFT  = "#5c5c5c"
+INK_FAINT = "#8a8a8a"
+LINE      = "#e3e3e3"
+LINE_SOFT = "#eeeeee"
+SURFACE   = "#ffffff"
+CANVAS    = "#fafafa"
+ACCENT    = "#2563eb"     # single accent, used sparingly
+ACCENT_SOFT = "#eff4fe"
+GOOD      = "#16794f"
+GOOD_SOFT = "#e9f7ef"
 
-BLUE    = "#257de0"
-ORANGE  = "#f47230"
-AQUA    = "#00b894"
-YELLOW  = "#f2a600"
-MAGENTA = "#ee7fac"
-GREEN   = "#008a17"
-SURFACE = "#ffffff"
-TEXT_1  = "#191919"
-TEXT_2  = "#666666"
-BORDER  = "#e5e5e5"
+SERIES_GRAY = ["#1a1a1a", "#5c5c5c", "#8a8a8a", "#b8b8b8", "#d4d4d4", "#e3e3e3"]
 
-SERIES_COLORS = [BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN]
+for mpl_key in ["font.family"]:
+    plt.rcParams[mpl_key] = "sans-serif"
+plt.rcParams["font.sans-serif"] = ["Inter", "Segoe UI", "Helvetica", "Arial"]
+plt.rcParams["axes.edgecolor"] = LINE
+plt.rcParams["text.color"] = INK
+plt.rcParams["axes.labelcolor"] = INK_SOFT
+plt.rcParams["xtick.color"] = INK_SOFT
+plt.rcParams["ytick.color"] = INK_SOFT
 
-# ── Custom CSS ─────────────────────────────────────────────────────────────
+# ── CSS ──────────────────────────────────────────────────────────────────
 
-st.markdown("""
+st.markdown(f"""
 <style>
-    /* Clean typography */
-    .block-container { padding-top: 2rem; }
-    h1 { font-weight: 700; letter-spacing: -0.02em; color: #191919; }
-    h2 { font-weight: 600; font-size: 1.25rem; color: #191919; margin-top: 1.5rem; }
-    h3 { font-weight: 600; font-size: 1.1rem; color: #191919; }
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
-    /* Stat tile styling */
-    .stat-card {
-        background: #fafafa;
-        border: 1px solid #e5e5e5;
-        border-radius: 8px;
-        padding: 1.25rem 1.5rem;
-        text-align: center;
-    }
-    .stat-value {
-        font-size: 2rem;
-        font-weight: 700;
-        color: #191919;
-        line-height: 1.2;
-    }
-    .stat-label {
-        font-size: 0.8rem;
-        font-weight: 500;
-        color: #666666;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        margin-top: 0.25rem;
-    }
+html, body, [class*="css"] {{
+    font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif;
+}}
 
-    /* Run card */
-    .run-header {
-        font-size: 0.85rem;
-        font-weight: 500;
-        color: #666666;
-    }
-    .run-title {
-        font-size: 1.1rem;
-        font-weight: 600;
-        color: #191919;
-    }
+.stApp {{
+    background-color: {SURFACE} !important;
+}}
 
-    /* Status badge */
-    .badge-done {
-        display: inline-block;
-        background: #e8f5e9;
-        color: #2e7d32;
-        font-size: 0.75rem;
-        font-weight: 600;
-        padding: 2px 10px;
-        border-radius: 12px;
-        text-transform: uppercase;
-        letter-spacing: 0.03em;
-    }
-    .badge-running {
-        display: inline-block;
-        background: #fff3e0;
-        color: #e65100;
-        font-size: 0.75rem;
-        font-weight: 600;
-        padding: 2px 10px;
-        border-radius: 12px;
-        text-transform: uppercase;
-        letter-spacing: 0.03em;
-    }
+[data-testid="stToolbar"] {{ visibility: hidden; }}
+.stAppDeployButton {{ display: none; }}
 
-    /* Sidebar */
-    [data-testid="stSidebar"] { background: #fafafa; }
-    [data-testid="stSidebar"] h2 { font-size: 1rem; }
+.block-container {{
+    padding-top: 1.5rem;
+    padding-bottom: 3rem;
+    max-width: 1180px;
+}}
 
-    /* Hide default streamlit footer */
-    footer { visibility: hidden; }
-    .stDeployButton { display: none; }
+/* kill default chrome */
+footer {{ visibility: hidden; }}
+.stDeployButton {{ display: none; }}
+#MainMenu {{ visibility: hidden; }}
+header[data-testid="stHeader"] {{ background: transparent; }}
+
+/* ── Topbar ── */
+.rf-topbar {{
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    border-bottom: 1px solid {LINE};
+    padding-bottom: 14px;
+    margin-bottom: 24px;
+}}
+.rf-wordmark {{
+    font-size: 15px;
+    font-weight: 600;
+    color: {INK};
+    letter-spacing: -0.01em;
+}}
+.rf-wordmark span {{ color: {INK_FAINT}; font-weight: 400; margin-left: 8px; font-size: 13px; }}
+.rf-env {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: {INK_FAINT};
+    letter-spacing: 0.02em;
+}}
+
+/* ── KPI row — dense, Stripe-style, no cards ── */
+.rf-kpi-row {{
+    display: flex;
+    border: 1px solid {LINE};
+    border-radius: 6px;
+    overflow: hidden;
+    margin-bottom: 28px;
+    background: {SURFACE};
+}}
+.rf-kpi {{
+    flex: 1;
+    padding: 14px 20px;
+    border-right: 1px solid {LINE};
+}}
+.rf-kpi:last-child {{ border-right: none; }}
+.rf-kpi-label {{
+    font-size: 11px;
+    font-weight: 500;
+    color: {INK_FAINT};
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+}}
+.rf-kpi-value {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 22px;
+    font-weight: 500;
+    color: {INK};
+    line-height: 1.1;
+}}
+.rf-kpi-value.accent {{ color: {ACCENT}; }}
+
+/* ── Section label ── */
+.rf-section {{
+    font-size: 12px;
+    font-weight: 600;
+    color: {INK_FAINT};
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin: 28px 0 10px 0;
+}}
+
+/* ── Run row table (real <table>, no markdown indent risk) ── */
+table.rf-table {{
+    width: 100%;
+    border-collapse: collapse;
+    border: 1px solid {LINE};
+    border-radius: 6px;
+    overflow: hidden;
+    background: {SURFACE};
+    font-size: 13px;
+}}
+table.rf-table thead th {{
+    background: {CANVAS};
+    font-size: 11px;
+    font-weight: 600;
+    color: {INK_FAINT};
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    text-align: left;
+    padding: 9px 16px;
+    border-bottom: 1px solid {LINE};
+}}
+table.rf-table tbody td {{
+    padding: 11px 16px;
+    border-bottom: 1px solid {LINE_SOFT};
+    color: {INK};
+}}
+table.rf-table tbody tr:last-child td {{ border-bottom: none; }}
+table.rf-table tbody tr:hover {{ background: {CANVAS}; }}
+.rf-cell-mono {{ font-family: 'JetBrains Mono', monospace; color: {INK_SOFT}; font-size: 12px; }}
+.rf-cell-strong {{ font-weight: 500; color: {INK}; }}
+.rf-cell-score {{ font-family: 'JetBrains Mono', monospace; font-weight: 600; color: {INK}; }}
+
+.rf-dot {{
+    display: inline-block;
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    margin-right: 6px;
+}}
+.rf-dot.done {{ background: {GOOD}; }}
+.rf-dot.running {{ background: {ACCENT}; }}
+.rf-status-text {{ font-size: 12px; color: {INK_SOFT}; }}
+
+/* ── Detail panel ── */
+.rf-panel {{
+    border: 1px solid {LINE};
+    border-radius: 6px;
+    background: {SURFACE};
+    padding: 20px 24px;
+    margin-top: -1px;
+}}
+.rf-panel-meta {{
+    display: flex;
+    gap: 28px;
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid {LINE_SOFT};
+}}
+.rf-meta-item {{ font-size: 12px; }}
+.rf-meta-label {{ color: {INK_FAINT}; margin-right: 6px; }}
+.rf-meta-val {{ color: {INK}; font-weight: 500; font-family: 'JetBrains Mono', monospace; }}
+
+.rf-subhead {{
+    font-size: 12px;
+    font-weight: 600;
+    color: {INK_SOFT};
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 10px;
+}}
+
+.rf-log-item {{
+    padding: 8px 0;
+    border-bottom: 1px solid {LINE_SOFT};
+    font-size: 13px;
+}}
+.rf-log-item:last-child {{ border-bottom: none; }}
+.rf-log-step {{ color: {INK}; font-weight: 500; }}
+.rf-log-summary {{ color: {INK_SOFT}; margin-top: 2px; }}
+
+/* Sidebar */
+[data-testid="stSidebar"] {{
+    background: {CANVAS};
+    border-right: 1px solid {LINE};
+}}
+[data-testid="stSidebar"] .block-container {{ padding-top: 1.5rem; }}
+.rf-side-title {{
+    font-size: 11px;
+    font-weight: 600;
+    color: {INK_FAINT};
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 10px;
+}}
+
+/* Dataframe tightening */
+[data-testid="stDataFrame"] {{ border: 1px solid {LINE}; border-radius: 6px; }}
+
+/* Button */
+.stButton button {{
+    background: {INK};
+    color: white;
+    border: none;
+    border-radius: 5px;
+    font-weight: 500;
+    font-size: 13px;
+}}
+.stButton button:hover {{ background: #000; color: white; }}
 </style>
 """, unsafe_allow_html=True)
 
 
-# ── Helper: stat tile ──────────────────────────────────────────────────────
-
-def stat_tile(label: str, value: str):
-    st.markdown(f"""
-    <div class="stat-card">
-        <div class="stat-value">{value}</div>
-        <div class="stat-label">{label}</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-
-# ── Helper: model comparison bar chart (horizontal bars, one hue) ──────────
+# ── Matplotlib: model comparison (horizontal bars, grayscale + accent on winner) ──
 
 def plot_model_comparison(models_data: list[dict], scoring: str):
-    """Horizontal bar chart: models ranked by CV mean score."""
-    df = pd.DataFrame(models_data).sort_values("cv_mean", ascending=True)
-
-    fig, ax = plt.subplots(figsize=(8, max(2.5, len(df) * 0.6)))
+    df = pd.DataFrame(models_data).sort_values("cv_mean", ascending=True).reset_index(drop=True)
+    n = len(df)
+    fig, ax = plt.subplots(figsize=(7, max(1.8, n * 0.52)))
     fig.patch.set_facecolor(SURFACE)
     ax.set_facecolor(SURFACE)
 
-    bars = ax.barh(
-        df["model"], df["cv_mean"],
-        height=0.55,
-        color=BLUE,
-        edgecolor=SURFACE,
-        linewidth=0.5,
-        zorder=2,
-    )
+    colors = [ACCENT if i == n - 1 else "#c7c7c7" for i in range(n)]
+    bars = ax.barh(df["model"], df["cv_mean"], height=0.5, color=colors, zorder=2)
 
-    # Round the data-end of each bar
-    for bar in bars:
-        bar.set_capstyle("round")
-
-    # Error bars for CV std
-    if "cv_std" in df.columns:
-        ax.errorbar(
-            df["cv_mean"], df["model"], xerr=df["cv_std"],
-            fmt="none", ecolor=TEXT_2, elinewidth=1, capsize=3, capthick=1, zorder=3,
-        )
-
-    # Direct labels on bars
     for i, (val, name) in enumerate(zip(df["cv_mean"], df["model"])):
-        ax.text(val - 0.01, i, f"{val:.4f}", va="center", ha="right",
-                fontsize=10, fontweight="600", color="white", zorder=4)
+        color = "white" if i == n - 1 else INK_SOFT
+        ha, xpos = ("right", val - 0.012) if val > 0.15 else ("left", val + 0.012)
+        ax.text(xpos, i, f"{val:.4f}", va="center", ha=ha, fontsize=9.5,
+                fontweight="600" if i == n - 1 else "400", color=color if ha == "right" else INK, zorder=4)
 
-    # Minimal axes
-    ax.set_xlabel(scoring.replace("_", " ").title(), fontsize=10, color=TEXT_2)
-    ax.tick_params(axis="y", labelsize=10, colors=TEXT_1, length=0)
-    ax.tick_params(axis="x", labelsize=9, colors=TEXT_2, length=0)
-    ax.xaxis.set_major_formatter(mticker.FormatStrFormatter("%.2f"))
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    ax.spines["left"].set_visible(False)
-    ax.spines["bottom"].set_color(BORDER)
-    ax.grid(axis="x", color=BORDER, linewidth=0.5, zorder=0)
-
+    ax.set_xlabel(scoring.replace("_", " "), fontsize=9.5, color=INK_FAINT)
+    ax.tick_params(axis="y", labelsize=10, length=0)
+    ax.tick_params(axis="x", labelsize=8.5, length=0, colors=INK_FAINT)
+    for spine in ["top", "right", "left"]:
+        ax.spines[spine].set_visible(False)
+    ax.spines["bottom"].set_color(LINE)
+    ax.grid(axis="x", color=LINE_SOFT, linewidth=0.6, zorder=0)
+    ax.set_axisbelow(True)
     fig.tight_layout()
     return fig
 
 
-# ── Helper: CV fold chart (one model, its 5 fold scores) ──────────────────
-
-def plot_cv_folds(scores: list[float], model_name: str, scoring: str):
-    """Bar chart of per-fold CV scores with mean line."""
-    fig, ax = plt.subplots(figsize=(4, 2.8))
-    fig.patch.set_facecolor(SURFACE)
-    ax.set_facecolor(SURFACE)
-
-    x = range(len(scores))
-    ax.bar(x, scores, color=BLUE, width=0.6, zorder=2, edgecolor=SURFACE, linewidth=0.5)
-
-    mean = np.mean(scores)
-    ax.axhline(mean, color=ORANGE, linewidth=1.5, linestyle="--", zorder=3)
-    ax.text(len(scores) - 0.5, mean + 0.005, f"mean {mean:.3f}",
-            fontsize=8, color=ORANGE, fontweight="600", ha="right")
-
-    ax.set_xticks(x)
-    ax.set_xticklabels([f"Fold {i+1}" for i in x], fontsize=8, color=TEXT_2)
-    ax.set_ylabel(scoring, fontsize=8, color=TEXT_2)
-    ax.tick_params(axis="y", labelsize=8, colors=TEXT_2, length=0)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    ax.spines["left"].set_color(BORDER)
-    ax.spines["bottom"].set_color(BORDER)
-    ax.set_title(model_name, fontsize=10, fontweight="600", color=TEXT_1, pad=8)
-    fig.tight_layout()
-    return fig
-
-
-# ── Database queries ───────────────────────────────────────────────────────
+# ── DB queries ───────────────────────────────────────────────────────────
 
 def get_all_runs():
     try:
@@ -230,139 +305,141 @@ def get_agent_steps(run_id: str):
         return []
 
 
-# ── Sidebar: New run ──────────────────────────────────────────────────────
-
-st.sidebar.markdown("## New Run")
-
-uploaded = st.sidebar.file_uploader("Upload CSV", type=["csv"], label_visibility="collapsed")
-if uploaded:
-    st.sidebar.caption(f"{uploaded.name}")
-
-target_col = st.sidebar.text_input("Target column", placeholder="e.g. survived, price")
-
-run_btn = st.sidebar.button("Run Refinery", disabled=not (uploaded and target_col), use_container_width=True)
-
-if run_btn:
-    tmp_path = Path("tmp_upload.csv")
-    tmp_path.write_bytes(uploaded.read())
-
-    from agent.orchestrator import run_forge
-    with st.spinner("Agent is working..."):
-        result = run_forge(str(tmp_path), target_col, verbose=False)
-
-    st.sidebar.success(f"Best: {result['best_model']} ({result['best_score']:.4f})")
-    tmp_path.unlink(missing_ok=True)
-    st.rerun()
-
-
-# ── Main layout ────────────────────────────────────────────────────────────
-
 init_db()
 runs = get_all_runs()
 
-# Title row
-st.markdown("# Refinery")
-st.markdown(f"<p style='color:{TEXT_2}; margin-top:-0.8rem; font-size:0.95rem;'>"
-            "Autonomous ML model selection and training</p>", unsafe_allow_html=True)
+# ── Sidebar ──────────────────────────────────────────────────────────────
 
-# KPI stat tiles
+with st.sidebar:
+    st.markdown('<div class="rf-side-title">New Run</div>', unsafe_allow_html=True)
+    uploaded = st.file_uploader("CSV file", type=["csv"], label_visibility="collapsed")
+    target_col = st.text_input("Target column", placeholder="e.g. survived, price")
+    run_btn = st.button("Run Refinery", disabled=not (uploaded and target_col), use_container_width=True)
+
+    if run_btn:
+        tmp_path = Path("tmp_upload.csv")
+        tmp_path.write_bytes(uploaded.read())
+        from agent.orchestrator import run_forge
+        with st.spinner("Agent is working..."):
+            result = run_forge(str(tmp_path), target_col, verbose=False)
+        st.success(f"{result['best_model']} — {result['best_score']:.4f}")
+        tmp_path.unlink(missing_ok=True)
+        st.rerun()
+
+# ── Topbar ───────────────────────────────────────────────────────────────
+
+st.markdown(f'<div class="rf-topbar"><div class="rf-wordmark">REFINERY <span>autonomous model selection</span></div><div class="rf-env">{len(runs)} RUNS LOGGED</div></div>', unsafe_allow_html=True)
+
+# ── KPI row ──────────────────────────────────────────────────────────────
+
 completed = [r for r in runs if r["status"] == "done"]
 total_models = sum(len(get_run_models(r["run_id"])) for r in completed) if completed else 0
 best_run = max(completed, key=lambda r: r["best_score"] or 0) if completed else None
+avg_score = np.mean([r["best_score"] for r in completed if r["best_score"]]) if completed else None
 
-k1, k2, k3, k4 = st.columns(4)
-with k1:
-    stat_tile("Total Runs", str(len(runs)))
-with k2:
-    stat_tile("Models Trained", str(total_models))
-with k3:
-    stat_tile("Best Score", f"{best_run['best_score']:.4f}" if best_run else "—")
-with k4:
-    stat_tile("Best Model", best_run["best_model"] if best_run else "—")
+avg_score_str = f"{avg_score:.3f}" if avg_score else "—"
+top_performer = best_run["best_model"] if best_run else "—"
+kpi_html = (
+    '<div class="rf-kpi-row">'
+    f'<div class="rf-kpi"><div class="rf-kpi-label">Total Runs</div><div class="rf-kpi-value">{len(runs)}</div></div>'
+    f'<div class="rf-kpi"><div class="rf-kpi-label">Models Trained</div><div class="rf-kpi-value">{total_models}</div></div>'
+    f'<div class="rf-kpi"><div class="rf-kpi-label">Avg Best Score</div><div class="rf-kpi-value">{avg_score_str}</div></div>'
+    f'<div class="rf-kpi"><div class="rf-kpi-label">Top Performer</div><div class="rf-kpi-value accent">{top_performer}</div></div>'
+    '</div>'
+)
+st.markdown(kpi_html, unsafe_allow_html=True)
 
-st.markdown("<br>", unsafe_allow_html=True)
-
-# ── Run list ──────────────────────────────────────────────────────────────
+# ── Run table ────────────────────────────────────────────────────────────
 
 if not runs:
-    st.info("No runs yet. Upload a CSV in the sidebar to get started.")
+    st.markdown(f'<p style="color:{INK_FAINT}; font-size:13px;">No runs yet. Upload a CSV in the sidebar.</p>',
+                unsafe_allow_html=True)
 else:
-    st.markdown("## Run History")
+    st.markdown('<div class="rf-section">Runs</div>', unsafe_allow_html=True)
 
+    row_cells = []
     for run in runs:
-        run_id = run["run_id"]
-        status = run["status"] or "running"
-        badge = "badge-done" if status == "done" else "badge-running"
-        score_str = f"{run['best_score']:.4f}" if run["best_score"] else "—"
-        best = run["best_model"] or "—"
-        target = run["target_column"]
         ds = Path(run["dataset_path"]).stem if run["dataset_path"] else "—"
+        score = f"{run['best_score']:.4f}" if run["best_score"] else "—"
+        best = run["best_model"] or "—"
+        status = run["status"] or "running"
+        dot = "done" if status == "done" else "running"
+        cell = f'<tr><td class="rf-cell-mono">{run["run_id"]}</td><td class="rf-cell-strong">{ds}</td><td class="rf-cell-mono">{run["target_column"]}</td><td>{best}</td><td class="rf-cell-score">{score}</td><td><span class="rf-dot {dot}"></span><span class="rf-status-text">{status}</span></td></tr>'
+        row_cells.append(cell)
 
-        with st.expander(f"{ds}  ·  target: {target}  ·  best: {best} ({score_str})", expanded=False):
-            # Header row
-            h1, h2, h3, h4 = st.columns([1.5, 1, 1, 1])
-            h1.markdown(f"**Run** `{run_id}`")
-            h2.markdown(f"**Task** {run['task_type'] or '—'}")
-            h3.markdown(f"**Target** `{target}`")
-            h4.markdown(f'<span class="{badge}">{status}</span>', unsafe_allow_html=True)
+    table_html = '<table class="rf-table"><thead><tr><th>RUN ID</th><th>DATASET</th><th>TARGET</th><th>BEST MODEL</th><th>SCORE</th><th>STATUS</th></tr></thead><tbody>' + "".join(row_cells) + '</tbody></table>'
+    st.markdown(table_html, unsafe_allow_html=True)
 
-            # Models for this run
-            models = get_run_models(run_id)
-            if not models:
-                st.caption("No models trained yet.")
-                continue
+    # ── Detail selector ─────────────────────────────────────────────────
 
-            models_data = []
-            for m in models:
-                metrics = json.loads(m["metrics"])
-                models_data.append({
-                    "model": m["model_name"],
-                    "cv_mean": metrics.get("cv_mean", 0),
-                    "cv_std": metrics.get("cv_std", 0),
-                    "scoring": metrics.get("scoring", "—"),
-                    "artifact": m["artifact_path"],
-                })
+    st.markdown('<div class="rf-section">Run Detail</div>', unsafe_allow_html=True)
+    options = {f"{r['run_id']} — {Path(r['dataset_path']).stem if r['dataset_path'] else '—'}": r["run_id"] for r in runs}
+    selected_label = st.selectbox("Select run", list(options.keys()), label_visibility="collapsed")
+    selected_id = options[selected_label]
+    run = next(r for r in runs if r["run_id"] == selected_id)
 
-            scoring = models_data[0]["scoring"] if models_data else "score"
+    models = get_run_models(run["run_id"])
 
-            # Model comparison chart + table side by side
-            chart_col, table_col = st.columns([1.2, 1])
+    dataset_name = Path(run['dataset_path']).name if run['dataset_path'] else '—'
+    panel_meta_html = (
+        '<div class="rf-panel"><div class="rf-panel-meta">'
+        f'<div class="rf-meta-item"><span class="rf-meta-label">Run</span><span class="rf-meta-val">{run["run_id"]}</span></div>'
+        f'<div class="rf-meta-item"><span class="rf-meta-label">Task</span><span class="rf-meta-val">{run["task_type"] or "—"}</span></div>'
+        f'<div class="rf-meta-item"><span class="rf-meta-label">Target</span><span class="rf-meta-val">{run["target_column"]}</span></div>'
+        f'<div class="rf-meta-item"><span class="rf-meta-label">Dataset</span><span class="rf-meta-val">{dataset_name}</span></div>'
+        '</div>'
+    )
+    st.markdown(panel_meta_html, unsafe_allow_html=True)
 
-            with chart_col:
-                st.markdown("#### Model Comparison")
-                fig = plot_model_comparison(models_data, scoring)
-                st.pyplot(fig, use_container_width=True)
-                plt.close(fig)
+    if models:
+        models_data = []
+        for m in models:
+            metrics = json.loads(m["metrics"])
+            models_data.append({
+                "model": m["model_name"],
+                "cv_mean": metrics.get("cv_mean", 0),
+                "cv_std": metrics.get("cv_std", 0),
+                "scoring": metrics.get("scoring", "—"),
+                "artifact": m["artifact_path"],
+            })
+        scoring = models_data[0]["scoring"]
 
-            with table_col:
-                st.markdown("#### Results")
-                df = pd.DataFrame(models_data)[["model", "cv_mean", "cv_std", "scoring"]]
-                df.columns = ["Model", "CV Mean", "CV Std", "Metric"]
-                df = df.sort_values("CV Mean", ascending=False).reset_index(drop=True)
-                df["CV Mean"] = df["CV Mean"].apply(lambda x: f"{x:.4f}")
-                df["CV Std"] = df["CV Std"].apply(lambda x: f"±{x:.4f}")
-                st.dataframe(df, use_container_width=True, hide_index=True)
+        chart_col, table_col = st.columns([1.3, 1])
+        with chart_col:
+            st.markdown('<div class="rf-subhead">Model Comparison</div>', unsafe_allow_html=True)
+            fig = plot_model_comparison(models_data, scoring)
+            st.pyplot(fig, use_container_width=True)
+            plt.close(fig)
 
-                # Best model download
-                best_model_data = max(models_data, key=lambda x: x["cv_mean"])
-                artifact = Path(best_model_data["artifact"])
-                if artifact.exists():
-                    st.download_button(
-                        f"Download {best_model_data['model']} (.pkl)",
-                        data=artifact.read_bytes(),
-                        file_name=artifact.name,
-                        mime="application/octet-stream",
-                        use_container_width=True,
-                    )
+        with table_col:
+            st.markdown('<div class="rf-subhead">Results</div>', unsafe_allow_html=True)
+            df = pd.DataFrame(models_data)[["model", "cv_mean", "cv_std"]]
+            df.columns = ["Model", "CV Mean", "CV Std"]
+            df = df.sort_values("CV Mean", ascending=False).reset_index(drop=True)
+            df["CV Mean"] = df["CV Mean"].apply(lambda x: f"{x:.4f}")
+            df["CV Std"] = df["CV Std"].apply(lambda x: f"{x:.4f}")
+            st.dataframe(df, use_container_width=True, hide_index=True)
 
-            # Agent decision log
-            steps = get_agent_steps(run_id)
-            if steps:
-                st.markdown("#### Agent Decision Log")
-                for s in steps:
-                    st.markdown(f"**{s['step']}** — {s['summary']}")
+            best_model_data = max(models_data, key=lambda x: x["cv_mean"])
+            artifact = Path(best_model_data["artifact"])
+            if artifact.exists():
+                st.download_button(
+                    f"Download {best_model_data['model']}.pkl",
+                    data=artifact.read_bytes(),
+                    file_name=artifact.name,
+                    mime="application/octet-stream",
+                    use_container_width=True,
+                )
 
-st.markdown("---")
-st.markdown(f"<p style='text-align:center; color:{TEXT_2}; font-size:0.8rem;'>"
-            "Refinery AutoML — github.com/Sanjeeth-Prakash/Refinery-AutoML</p>",
-            unsafe_allow_html=True)
+        steps = get_agent_steps(run["run_id"])
+        if steps:
+            st.markdown('<div class="rf-subhead" style="margin-top:20px;">Agent Decision Log</div>', unsafe_allow_html=True)
+            log_items = [
+                f'<div class="rf-log-item"><div class="rf-log-step">{s["step"]}</div><div class="rf-log-summary">{s["summary"]}</div></div>'
+                for s in steps
+            ]
+            st.markdown("".join(log_items), unsafe_allow_html=True)
+    else:
+        st.markdown(f'<p style="color:{INK_FAINT}; font-size:13px;">No models trained yet.</p>', unsafe_allow_html=True)
+
+    st.markdown('</div>', unsafe_allow_html=True)
