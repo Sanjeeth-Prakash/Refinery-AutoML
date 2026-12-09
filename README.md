@@ -1,87 +1,95 @@
-# Refinery 🔬
+# Refinery AutoML
 
-**An LLM-driven AutoML agent that autonomously selects, trains, compares, and tunes machine learning models on any CSV dataset.**
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 
-No data science knowledge required. Drop a CSV, point to the target column, and Refinery's AI agent figures out the rest.
-
----
-
-## Demo
-
-```
-$ python main.py --data titanic.csv --target survived
-
-[PROVIDER] Using GROQ
-[KEY POOL] 2/2 keys active loaded.
-
---- Turn 1 ---  [TOOL] tool_get_dataset_summary → 50 rows, 6 features
---- Turn 2 ---  [TOOL] tool_train_model → LogisticRegression   F1: 0.858
---- Turn 4 ---  [TOOL] tool_train_model → RandomForest         F1: 0.873
---- Turn 5 ---  [TOOL] tool_train_model → GradientBoosting     F1: 0.834
---- Turn 6 ---  [TOOL] tool_train_model → XGBoost              F1: 0.919 ← best
---- Turn 7 ---  [TOOL] tool_compare_models → XGBoost wins
---- Turn 8-9 -- [TOOL] tool_train_model → XGBoost (tuned)     F1: 0.899 ← rejected
---- Turn 11 --- [AGENT DONE] Final report generated
-
-Best Model   : XGBoost  (F1 = 0.919)
-Artifact     : artifacts/f1e2994e_XGBoost.pkl
-Total tokens : 16,036
-```
+An LLM-driven AutoML agent that autonomously selects, trains, compares, and tunes machine learning models on any CSV dataset — no data science expertise required.
 
 ---
 
-## What makes this different from AutoML tools like AutoSklearn or H2O?
+## How it works
 
-Traditional AutoML tools use brute-force search — they try every combination of algorithms and hyperparameters.
+```mermaid
+flowchart TD
+    A[CSV Dataset] --> B[main.py CLI]
+    B --> C[orchestrator.py\nLLM Agent Loop]
 
-**Refinery uses an LLM as the decision-making brain.** The agent:
-- Reads the dataset statistics and *reasons* about which algorithms are likely to work best
-- Explains *why* it chose each algorithm (small dataset → simpler models first)
-- Adapts its strategy based on results (if XGBoost wins, tune XGBoost)
-- Knows when to stop (tuned variants were worse → keep the baseline)
+    C --> D{LLM Decision\nGemini / GPT-OSS 120B}
 
-This mirrors how an experienced data scientist actually works, not a grid search.
+    D -->|tool call| E[tool_get_dataset_summary\nRows · Columns · Types · Missing]
+    D -->|tool call| F[tool_train_model\nTrain + 5-fold CV + Save .pkl]
+    D -->|tool call| G[tool_compare_models\nRanked leaderboard]
+    D -->|tool call| H[tool_log_step\nDecision audit trail]
+
+    E --> D
+    F --> I[ml/trainer.py\nsklearn Pipeline + CV]
+    I --> J[artifacts/\n.pkl + CV plot]
+    I --> D
+    G --> D
+    H --> D
+
+    D -->|no more tool calls| K[Final Report\nBest model · Score · Artifact path]
+
+    C --> L[key_pool.py\nMulti-key rotation]
+    C --> M[compactor.py\nContext compression]
+    K --> N[storage/database.py\nSQLite — runs · models · steps]
+```
 
 ---
 
 ## Architecture
 
-```
-CSV Input
-    │
-    ▼
-main.py (CLI)
-    │
-    ▼
-agent/orchestrator.py          ← LLM agent loop (up to 20 turns)
-    │   ├── agent/key_pool.py  ← Multi-key rotation (stack free tier limits)
-    │   ├── agent/prompts.py   ← System prompt & compaction prompt
-    │   └── agent/compactor.py ← Context compression when history gets long
-    │
-    ├── ml/trainer.py          ← Actual ML training (sklearn Pipeline + CV)
-    │
-    └── storage/database.py    ← SQLite persistence (every run saved)
-            │
-            ▼
-        artifacts/             ← .pkl model files + CV score plots
-        refinery.db            ← Run history
+```mermaid
+graph LR
+    subgraph Input
+        A[CSV File]
+    end
+
+    subgraph Agent Layer
+        B[Orchestrator\nAgent Loop]
+        C[Key Pool\nRate-limit rotation]
+        D[Compactor\nContext compression]
+    end
+
+    subgraph ML Layer
+        E[Trainer\nsklearn + XGBoost]
+        F[Artifacts\n.pkl + plots]
+    end
+
+    subgraph Storage
+        G[SQLite DB\nAll runs persisted]
+    end
+
+    subgraph UI
+        H[Streamlit\nDashboard]
+    end
+
+    A --> B
+    B <--> C
+    B <--> D
+    B --> E
+    E --> F
+    E --> G
+    H --> G
 ```
 
 ---
 
-## Features
+## What the agent does
 
-- **LLM-driven decisions** — GPT-OSS 120B (via Groq) or Gemini decide which models to try and why
-- **Multi-key rotation** — Feed in multiple API keys; the pool rotates automatically and handles rate limits
-- **Persistent runs** — Every experiment saved to SQLite with metrics, params, artifact paths
-- **Auto hyperparameter tuning** — Agent tunes the best model and keeps the result only if it improves
-- **Context compaction** — Long agent histories are compressed so the token window never overflows
-- **Deployable artifacts** — Best model saved as a `.pkl` scikit-learn Pipeline, ready for `predict()`
-- **CV plots** — Per-fold cross-validation bar charts saved for every model
+Traditional AutoML brute-forces every algorithm. Refinery uses an LLM as the reasoning layer:
+
+1. **Reads** dataset stats — rows, features, types, missing values
+2. **Decides** which algorithms to try based on data characteristics
+3. **Trains** each model using 5-fold cross-validation
+4. **Compares** results and identifies the winner
+5. **Tunes** the best model's hyperparameters
+6. **Rejects** tuned variants that perform worse than the baseline
+7. **Saves** the final deployable Pipeline as a `.pkl`
 
 ---
 
-## Supported Algorithms
+## Supported algorithms
 
 | Task | Algorithms |
 |---|---|
@@ -90,91 +98,84 @@ agent/orchestrator.py          ← LLM agent loop (up to 20 turns)
 
 ---
 
-## Quick Start
+## Benchmark
 
-### 1. Clone & install
-```bash
-git clone https://github.com/Sanjeeth-Prakash/Refinery.git
-cd Refinery
-pip install -r requirements.txt
-```
-
-### 2. Add API keys
-```bash
-# Copy the example env file
-cp .env.example .env
-# Edit .env and add your keys
-```
-
-```env
-# Get free keys at: console.groq.com (1000 req/day)
-GROQ_API_KEYS=your_key_1,your_key_2
-
-# Or use Gemini (free at aistudio.google.com, 1500 req/day)
-GEMINI_API_KEYS=your_gemini_key
-
-# Pick your provider
-LLM_PROVIDER=groq
-```
-
-### 3. Run on any CSV
-```bash
-python main.py --data your_dataset.csv --target your_target_column
-```
-
-### 4. Launch the dashboard
-```bash
-streamlit run ui/app.py
-```
-
----
-
-## Results on Benchmark Datasets
-
-| Dataset | Task | Best Model | Score |
+| Dataset | Task | Best Model | CV Score |
 |---|---|---|---|
 | Titanic (50 rows) | Classification | XGBoost | F1 = 0.919 |
 
-*More benchmarks coming — contributions welcome.*
+---
+
+## Quick start
+
+```bash
+git clone https://github.com/Sanjeeth-Prakash/Refinery-AutoML.git
+cd Refinery-AutoML
+pip install -r requirements.txt
+cp .env.example .env   # add your API keys
+```
+
+```bash
+# Run on any CSV
+python main.py --data your_dataset.csv --target your_target_column
+
+# Launch dashboard
+streamlit run ui/app.py
+```
+
+### API keys (both free)
+
+```env
+# Groq — console.groq.com (1000 req/day, 1000 RPM)
+GROQ_API_KEYS=key1,key2,key3
+
+# Gemini — aistudio.google.com (1500 req/day, 15 RPM)
+GEMINI_API_KEYS=key1,key2
+
+# Pick provider
+LLM_PROVIDER=groq
+```
+
+Multiple keys are automatically rotated. Rate-limited keys go on cooldown; the pool switches to the next key instantly.
 
 ---
 
-## Project Structure
+## Project structure
 
 ```
-Refinery/
+Refinery-AutoML/
 ├── agent/
-│   ├── orchestrator.py   # Main LLM agent loop
+│   ├── orchestrator.py   # LLM agent loop (Groq + Gemini)
 │   ├── key_pool.py       # Multi-key rotation with per-key cooldowns
 │   ├── prompts.py        # System prompt and compaction prompt
-│   ├── compactor.py      # Token counting and history compression
-│   └── tools.py          # Legacy tool schemas
+│   └── compactor.py      # Token counting and history compression
 ├── ml/
-│   └── trainer.py        # sklearn Pipeline training + CV + plot generation
+│   └── trainer.py        # sklearn Pipeline · 5-fold CV · plot generation
 ├── storage/
 │   └── database.py       # SQLite schema and query helpers
 ├── ui/
 │   └── app.py            # Streamlit dashboard
 ├── benchmark/
-│   └── datasets/         # Sample CSV datasets
-├── artifacts/            # Saved .pkl models and CV plots (git-ignored)
-├── config.py             # Central settings (loaded from .env)
+│   └── datasets/         # Sample CSV files
+├── config.py             # Central settings loaded from .env
 ├── main.py               # CLI entry point
 └── requirements.txt
 ```
 
 ---
 
-## Tech Stack
+## Tech stack
 
-- **LLM**: Google Gemini (via google-genai) / OpenAI GPT-OSS 120B (via Groq)
-- **ML**: scikit-learn, XGBoost
-- **Persistence**: SQLite + joblib
-- **UI**: Streamlit
-- **Language**: Python 3.11+
+| Layer | Technology |
+|---|---|
+| LLM | Google Gemini (google-genai) · OpenAI GPT-OSS 120B (Groq) |
+| ML | scikit-learn · XGBoost |
+| Persistence | SQLite · joblib |
+| UI | Streamlit |
+| Language | Python 3.11+ |
 
 ---
 
-## Built by
+## License
 
-[Sanjeeth Prakash](https://github.com/Sanjeeth-Prakash) — Final year B.Tech IT, PSG College of Technology
+MIT — see [LICENSE](LICENSE)
