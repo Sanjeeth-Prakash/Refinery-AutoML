@@ -245,6 +245,31 @@ table.rf-table tbody tr:hover {{ background: {CANVAS}; }}
     font-size: 13px;
 }}
 .stButton button:hover {{ background: #000; color: white; }}
+
+/* Native widgets — match design system */
+.stSelectbox [data-baseweb="select"] > div,
+.stTextInput input {{
+    border-radius: 5px !important;
+    border-color: {LINE} !important;
+    font-size: 13px !important;
+}}
+.stTextInput input {{ background: {SURFACE}; }}
+[data-testid="stFileUploaderDropzone"] {{
+    border-radius: 6px;
+    border: 1px dashed {LINE};
+    background: {SURFACE};
+}}
+[data-testid="stFileUploaderDropzone"] button {{
+    background: {SURFACE} !important;
+    color: {INK} !important;
+    border: 1px solid {LINE} !important;
+}}
+.stSelectbox label, .stTextInput label {{
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    color: {INK_SOFT} !important;
+}}
+hr {{ border-color: {LINE}; }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -357,8 +382,22 @@ if not runs:
 else:
     st.markdown('<div class="rf-section">Runs</div>', unsafe_allow_html=True)
 
+    toolbar_col1, toolbar_col2, toolbar_col3 = st.columns([1.4, 1, 3])
+    with toolbar_col1:
+        status_filter = st.selectbox("Status", ["All", "Done", "Running"], label_visibility="collapsed")
+    with toolbar_col2:
+        sort_by = st.selectbox("Sort", ["Newest", "Best score"], label_visibility="collapsed")
+
+    filtered_runs = runs
+    if status_filter == "Done":
+        filtered_runs = [r for r in runs if r["status"] == "done"]
+    elif status_filter == "Running":
+        filtered_runs = [r for r in runs if r["status"] != "done"]
+    if sort_by == "Best score":
+        filtered_runs = sorted(filtered_runs, key=lambda r: r["best_score"] or 0, reverse=True)
+
     row_cells = []
-    for run in runs:
+    for run in filtered_runs:
         ds = Path(run["dataset_path"]).stem if run["dataset_path"] else "—"
         score = f"{run['best_score']:.4f}" if run["best_score"] else "—"
         best = run["best_model"] or "—"
@@ -367,8 +406,11 @@ else:
         cell = f'<tr><td class="rf-cell-mono">{run["run_id"]}</td><td class="rf-cell-strong">{ds}</td><td class="rf-cell-mono">{run["target_column"]}</td><td>{best}</td><td class="rf-cell-score">{score}</td><td><span class="rf-dot {dot}"></span><span class="rf-status-text">{status}</span></td></tr>'
         row_cells.append(cell)
 
-    table_html = '<table class="rf-table"><thead><tr><th>RUN ID</th><th>DATASET</th><th>TARGET</th><th>BEST MODEL</th><th>SCORE</th><th>STATUS</th></tr></thead><tbody>' + "".join(row_cells) + '</tbody></table>'
-    st.markdown(table_html, unsafe_allow_html=True)
+    if row_cells:
+        table_html = '<table class="rf-table"><thead><tr><th>RUN ID</th><th>DATASET</th><th>TARGET</th><th>BEST MODEL</th><th>SCORE</th><th>STATUS</th></tr></thead><tbody>' + "".join(row_cells) + '</tbody></table>'
+        st.markdown(table_html, unsafe_allow_html=True)
+    else:
+        st.markdown(f'<p style="color:{INK_FAINT}; font-size:13px; padding:20px 0;">No runs match this filter.</p>', unsafe_allow_html=True)
 
     # ── Detail selector ─────────────────────────────────────────────────
 

@@ -7,6 +7,18 @@ An LLM-driven AutoML agent that autonomously selects, trains, compares, and tune
 
 ---
 
+## Dashboard
+
+![Refinery dashboard](docs/dashboard.png)
+
+Every run is persisted and browsable — filter by status, sort by score, drill into any run to see the full model comparison chart, cross-validation results, agent decision log, and download the trained `.pkl` artifact.
+
+```bash
+streamlit run ui/app.py
+```
+
+---
+
 ## How it works
 
 ```mermaid
