@@ -116,14 +116,16 @@ graph LR
 
 ## Benchmark
 
-| Dataset | Rows | Task | Best Model | CV Score |
-|---|---|---|---|---|
-| Titanic | 50 | Classification | XGBoost | F1 = 0.9192 |
-| Iris | 150 | Classification | GradientBoosting | F1 = 0.9666 |
-| Wine | 178 | Classification | LogisticRegression | F1 = 0.9889 |
-| Breast Cancer | 569 | Classification | LogisticRegression | F1 = 0.9806 |
-| Diabetes | 442 | Regression | Ridge | R² = 0.4823 |
-| California Housing | 200 | Regression | Ridge | R² = 0.5538 |
+| Dataset | Rows | Task | Best Model | Held-out score | CV score |
+|---|---|---|---|---|---|
+| Titanic (sample) | 50 | Classification | RandomForest | F1 = 0.792 | F1 = 0.899 |
+| Iris | 150 | Classification | SVM | F1 = 0.967 | F1 = 0.983 |
+| Wine | 178 | Classification | LogisticRegression | F1 = 1.000 | F1 = 0.993 |
+| Breast Cancer | 569 | Classification | LogisticRegression | F1 = 0.982 | F1 = 0.982 |
+| Diabetes | 442 | Regression | Ridge | R² = 0.461 | R² = 0.456 |
+| California Housing | 200 | Regression | Ridge | R² = 0.677 | R² = 0.577 |
+
+**Held-out score** is measured once on 20% of the rows that the agent never sees. **CV score** is the 5-fold score on the other 80%, used to choose the model. On small datasets the held-out set is only a few dozen rows or fewer (10 for Titanic), so treat those numbers as rough.
 
 Run with `python benchmark/run_all.py`.
 
@@ -178,7 +180,7 @@ Refinery-AutoML/
 │   └── database.py       # SQLite schema and queries
 ├── ui/
 │   └── app.py            # Streamlit dashboard
-├── tests/                # pytest suite (17 tests)
+├── tests/                # pytest suite (21 tests)
 ├── benchmark/
 │   ├── datasets/
 │   └── run_all.py
@@ -194,7 +196,7 @@ pip install -r requirements-dev.txt
 python -m pytest tests/ -v
 ```
 
-17 tests covering key rotation, training/preprocessing, and database CRUD. CI runs them on every push.
+21 tests covering key rotation, training/preprocessing, database CRUD, and run isolation. CI runs them on every push.
 
 ---
 

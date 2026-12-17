@@ -36,13 +36,14 @@ for ds in DATASETS:
             "rows": rows_count,
             "task": ds["task"],
             "best_model": result["best_model"],
-            "score": result["best_score"],
+            "score": result["holdout_score"],
+            "cv_score": result["best_score"],
             "models_tried": result["models_trained"],
             "tokens": result["total_tokens"],
         })
         print(f"\n✓ {name}: {result['best_model']} — {result['best_score']:.4f}")
     except Exception as e:
-        print(f"\n✗ {name} failed: {e}")
+        print(f"\nFAILED {name}: {type(e).__name__}: {e}")
         results.append({
             "dataset": name, "rows": rows_count, "task": ds["task"],
             "best_model": "ERROR", "score": None, "models_tried": 0, "tokens": 0,

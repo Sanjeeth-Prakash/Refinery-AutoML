@@ -1,6 +1,8 @@
+import joblib
 import pandas as pd
 import pytest
-from ml.trainer import load_and_preprocess, train_model, get_dataset_summary
+from ml.trainer import (load_and_preprocess, train_model, get_dataset_summary,
+                        split_holdout, finalize_model)
 
 
 @pytest.fixture
@@ -37,11 +39,34 @@ def test_get_dataset_summary_shape(classification_csv):
     assert summary["missing_values"] == 0
 
 
-def test_load_and_preprocess_encodes_categoricals(classification_csv):
-    X, y = load_and_preprocess(classification_csv, "survived")
-    # 'sex' should be numeric after LabelEncoder, not the original strings
-    assert X["sex"].dtype != object
-    assert len(X) == len(y) == 30
+def test_saved_model_predicts_on_raw_text_and_missing_values(tmp_path):
+    df = pd.DataFrame({"colour": ["red", "blue"] * 20, "size": [1, 2] * 20, "label": ["yes", "no"] * 20})
+    path = tmp_path / "text.csv"
+    df.to_csv(path, index=False)
+    X, y = load_and_preprocess(str(path), "label")
+    for name in ("LogisticRegression", "XGBoost"):
+        artifact, _ = train_model("rawtest", name, {}, X, y, "classification")
+        raw = pd.DataFrame({"colour": ["red", "never-seen", None], "size": [1, None, 2]})
+        predicted = joblib.load(artifact).predict(raw)
+        assert set(predicted) <= {"yes", "no"}
+        assert predicted[0] == "yes"
+
+
+def test_holdout_is_disjoint_repeatable_and_skipped_when_tiny():
+    X = pd.DataFrame({"a": range(100)})
+    y = pd.Series([0, 1] * 50)
+    train, test, _, _ = split_holdout(X, y, "classification")
+    assert len(test) == 20 and not set(train["a"]) & set(test["a"])
+    assert list(split_holdout(X, y, "classification")[1]["a"]) == list(test["a"])
+    assert split_holdout(X.head(10), y.head(10), "classification")[1] is None
+
+
+def test_finalize_scores_holdout_and_keeps_model_usable(regression_csv):
+    X, y = load_and_preprocess(regression_csv, "target")
+    X_train, _, y_train, _ = split_holdout(X, y, "regression")
+    artifact, _ = train_model("finaltest", "Ridge", {}, X_train, y_train, "regression")
+    assert finalize_model(artifact, regression_csv, "target", "regression") > 0.9
+    assert len(joblib.load(artifact).predict(X)) == len(X)
 
 
 def test_train_model_classification_returns_valid_metrics(classification_csv):

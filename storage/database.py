@@ -48,16 +48,20 @@ def init_db():
             created_at TEXT
         );
     """)
+    existing = {row["name"] for row in conn.execute("PRAGMA table_info(runs)")}
+    for column, kind in (("owner", "TEXT"), ("holdout_score", "REAL")):
+        if column not in existing:
+            conn.execute(f"ALTER TABLE runs ADD COLUMN {column} {kind}")
     conn.commit()
     conn.close()
 
 
-def save_run(run_id: str, dataset_path: str, task_type: str, target_column: str):
+def save_run(run_id: str, dataset_path: str, task_type: str, target_column: str, owner: str | None = None):
     conn = get_connection()
     now = datetime.now().isoformat()
     conn.execute(
-        "INSERT OR IGNORE INTO runs (run_id, dataset_path, task_type, target_column, created_at, updated_at) VALUES (?,?,?,?,?,?)",
-        (run_id, dataset_path, task_type, target_column, now, now)
+        "INSERT OR IGNORE INTO runs (run_id, dataset_path, task_type, target_column, created_at, updated_at, owner) VALUES (?,?,?,?,?,?,?)",
+        (run_id, dataset_path, task_type, target_column, now, now, owner)
     )
     conn.commit()
     conn.close()
@@ -106,5 +110,12 @@ def log_step(run_id: str, step: str, summary: str, tokens_used: int = 0):
         "INSERT INTO agent_steps (run_id, step, summary, tokens_used, created_at) VALUES (?,?,?,?,?)",
         (run_id, step, summary, tokens_used, datetime.now().isoformat())
     )
+    conn.commit()
+    conn.close()
+
+
+def set_holdout_score(run_id: str, score: float | None):
+    conn = get_connection()
+    conn.execute("UPDATE runs SET holdout_score=? WHERE run_id=?", (score, run_id))
     conn.commit()
     conn.close()

@@ -10,6 +10,9 @@ import pandas as pd
 import numpy as np
 import json
 import sqlite3
+import tempfile
+import uuid
+from html import escape
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -331,7 +334,12 @@ def get_agent_steps(run_id: str):
 
 
 init_db()
+
+# Each browser session sees only its own runs. Set REFINERY_SHOW_ALL_RUNS=1 for local use.
+owner = st.session_state.setdefault("owner", uuid.uuid4().hex)
 runs = get_all_runs()
+if os.getenv("REFINERY_SHOW_ALL_RUNS") != "1":
+    runs = [r for r in runs if r["owner"] == owner]
 
 # ── Sidebar ──────────────────────────────────────────────────────────────
 
@@ -342,13 +350,13 @@ with st.sidebar:
     run_btn = st.button("Run Refinery", disabled=not (uploaded and target_col), use_container_width=True)
 
     if run_btn:
-        tmp_path = Path("tmp_upload.csv")
-        tmp_path.write_bytes(uploaded.read())
         from agent.orchestrator import run_forge
-        with st.spinner("Agent is working..."):
-            result = run_forge(str(tmp_path), target_col, verbose=False)
-        st.success(f"{result['best_model']} — {result['best_score']:.4f}")
-        tmp_path.unlink(missing_ok=True)
+        with tempfile.TemporaryDirectory() as tmp_dir, st.spinner("Agent is working..."):
+            tmp_path = Path(tmp_dir) / "upload.csv"
+            tmp_path.write_bytes(uploaded.getvalue())
+            result = run_forge(str(tmp_path), target_col, verbose=False,
+                               dataset_name=Path(uploaded.name).name, owner=owner)
+        st.success(f"{result['best_model']} trained")
         st.rerun()
 
 # ── Topbar ───────────────────────────────────────────────────────────────
@@ -403,11 +411,11 @@ else:
         best = run["best_model"] or "—"
         status = run["status"] or "running"
         dot = "done" if status == "done" else "running"
-        cell = f'<tr><td class="rf-cell-mono">{run["run_id"]}</td><td class="rf-cell-strong">{ds}</td><td class="rf-cell-mono">{run["target_column"]}</td><td>{best}</td><td class="rf-cell-score">{score}</td><td><span class="rf-dot {dot}"></span><span class="rf-status-text">{status}</span></td></tr>'
+        cell = f'<tr><td class="rf-cell-mono">{run["run_id"]}</td><td class="rf-cell-strong">{escape(ds)}</td><td class="rf-cell-mono">{escape(run["target_column"])}</td><td>{escape(best)}</td><td class="rf-cell-score">{score}</td><td><span class="rf-dot {dot}"></span><span class="rf-status-text">{status}</span></td></tr>'
         row_cells.append(cell)
 
     if row_cells:
-        table_html = '<table class="rf-table"><thead><tr><th>RUN ID</th><th>DATASET</th><th>TARGET</th><th>BEST MODEL</th><th>SCORE</th><th>STATUS</th></tr></thead><tbody>' + "".join(row_cells) + '</tbody></table>'
+        table_html = '<table class="rf-table"><thead><tr><th>RUN ID</th><th>DATASET</th><th>TARGET</th><th>BEST MODEL</th><th>CV SCORE</th><th>STATUS</th></tr></thead><tbody>' + "".join(row_cells) + '</tbody></table>'
         st.markdown(table_html, unsafe_allow_html=True)
     else:
         st.markdown(f'<p style="color:{INK_FAINT}; font-size:13px; padding:20px 0;">No runs match this filter.</p>', unsafe_allow_html=True)
@@ -422,13 +430,15 @@ else:
 
     models = get_run_models(run["run_id"])
 
+    holdout_str = f"{run['holdout_score']:.4f}" if run["holdout_score"] is not None else "—"
     dataset_name = Path(run['dataset_path']).name if run['dataset_path'] else '—'
     panel_meta_html = (
         '<div class="rf-panel"><div class="rf-panel-meta">'
         f'<div class="rf-meta-item"><span class="rf-meta-label">Run</span><span class="rf-meta-val">{run["run_id"]}</span></div>'
         f'<div class="rf-meta-item"><span class="rf-meta-label">Task</span><span class="rf-meta-val">{run["task_type"] or "—"}</span></div>'
-        f'<div class="rf-meta-item"><span class="rf-meta-label">Target</span><span class="rf-meta-val">{run["target_column"]}</span></div>'
-        f'<div class="rf-meta-item"><span class="rf-meta-label">Dataset</span><span class="rf-meta-val">{dataset_name}</span></div>'
+        f'<div class="rf-meta-item"><span class="rf-meta-label">Target</span><span class="rf-meta-val">{escape(run["target_column"])}</span></div>'
+        f'<div class="rf-meta-item"><span class="rf-meta-label">Dataset</span><span class="rf-meta-val">{escape(dataset_name)}</span></div>'
+        f'<div class="rf-meta-item"><span class="rf-meta-label">Score on unseen rows</span><span class="rf-meta-val">{holdout_str}</span></div>'
         '</div>'
     )
     st.markdown(panel_meta_html, unsafe_allow_html=True)
@@ -489,7 +499,7 @@ else:
         if steps:
             st.markdown('<div class="rf-subhead" style="margin-top:20px;">Agent Decision Log</div>', unsafe_allow_html=True)
             log_items = [
-                f'<div class="rf-log-item"><div class="rf-log-step">{s["step"]}</div><div class="rf-log-summary">{s["summary"]}</div></div>'
+                f'<div class="rf-log-item"><div class="rf-log-step">{escape(str(s["step"]))}</div><div class="rf-log-summary">{escape(str(s["summary"]))}</div></div>'
                 for s in steps
             ]
             st.markdown("".join(log_items), unsafe_allow_html=True)

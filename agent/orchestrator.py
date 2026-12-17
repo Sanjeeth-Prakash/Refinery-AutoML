@@ -1,26 +1,31 @@
 import json
 import re
+from contextvars import ContextVar
 import time
 import uuid
 from agent.prompts import SYSTEM_PROMPT, COMPACTION_PROMPT
 from agent.compactor import should_compact
-from storage.database import init_db, save_run, update_best_model, update_task_type, get_run_models, save_model, log_step as db_log_step
-from ml.trainer import train_model, get_dataset_summary, load_and_preprocess
+from storage.database import init_db, save_run, update_best_model, update_task_type, set_holdout_score, get_run_models, save_model, log_step as db_log_step
+from ml.trainer import train_model, get_dataset_summary, load_and_preprocess, split_holdout, finalize_model
 from agent.key_pool import KeyPool
 from config import GEMINI_API_KEYS, GEMINI_MODEL, GROQ_API_KEYS, GROQ_MODEL, LLM_PROVIDER
 
 # ── Shared run context ─────────────────────────────────────────────────────
-_run_context = {}
+# Per-thread, so simultaneous runs never see each other's data.
+_run_context: ContextVar[dict] = ContextVar("run_context")
 
 
 # ── Tool functions (called by the LLM) ────────────────────────────────────
 
-def tool_get_dataset_summary(dataset_path: str, target_column: str) -> dict:
-    return get_dataset_summary(dataset_path, target_column)
+def tool_get_dataset_summary() -> dict:
+    """Get statistics about the current dataset."""
+    # Takes no path on purpose: the model must not choose which file is read.
+    ctx = _run_context.get()
+    return get_dataset_summary(ctx["dataset_path"], ctx["target_column"])
 
 
 def tool_train_model(model_name: str, task_type: str, model_params: str = "{}") -> dict:
-    ctx = _run_context
+    ctx = _run_context.get()
     if isinstance(model_params, str):
         # LLMs sometimes write Python literals (None/True/False) instead of
         # JSON (null/true/false) inside the params string — normalize before parsing.
@@ -34,18 +39,21 @@ def tool_train_model(model_name: str, task_type: str, model_params: str = "{}") 
     else:
         params = model_params or {}
     X, y = load_and_preprocess(ctx["dataset_path"], ctx["target_column"])
-    artifact_path, metrics = train_model(ctx["run_id"], model_name, params, X, y, task_type)
+    X_train, _, y_train, _ = split_holdout(X, y, task_type)
+    artifact_path, metrics = train_model(ctx["run_id"], model_name, params, X_train, y_train, task_type)
     if artifact_path:
         update_task_type(ctx["run_id"], task_type)
         save_model(ctx["run_id"], model_name, params, metrics, artifact_path, "")
         return {"model_name": model_name, "metrics": metrics, "artifact_path": artifact_path}
+    if metrics.get("error"):
+        return {"error": f"{model_name} failed: {metrics['error']}"}
     supported = "LogisticRegression, RandomForest, GradientBoosting, XGBoost, KNN, SVM" if task_type == "classification" \
         else "Ridge, RandomForest, GradientBoosting, XGBoost, SVM"
     return {"error": f"'{model_name}' is not supported for {task_type}. Supported models: {supported}"}
 
 
 def tool_compare_models() -> list:
-    models = get_run_models(_run_context["run_id"])
+    models = get_run_models(_run_context.get()["run_id"])
     ranked = sorted(models, key=lambda m: json.loads(m["metrics"]).get("cv_mean", 0), reverse=True)
     return [
         {"model": m["model_name"], "cv_mean": json.loads(m["metrics"]).get("cv_mean"), "artifact": m["artifact_path"]}
@@ -54,7 +62,7 @@ def tool_compare_models() -> list:
 
 
 def tool_log_step(step: str, summary: str) -> dict:
-    db_log_step(_run_context["run_id"], step, summary)
+    db_log_step(_run_context.get()["run_id"], step, summary)
     return {"logged": True}
 
 
@@ -72,14 +80,7 @@ GROQ_TOOLS = [
         "function": {
             "name": "tool_get_dataset_summary",
             "description": "Get statistics about the dataset: rows, columns, feature names, missing values, target info.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "dataset_path": {"type": "string", "description": "Absolute path to the CSV file"},
-                    "target_column": {"type": "string", "description": "Name of the target/label column"},
-                },
-                "required": ["dataset_path", "target_column"],
-            },
+            "parameters": {"type": "object", "properties": {}},
         },
     },
     {
@@ -295,18 +296,19 @@ def _run_gemini(first_message: str, log, run_id: str) -> tuple[list, int]:
 
 # ── Main entry point ───────────────────────────────────────────────────────
 
-def run_forge(dataset_path: str, target_column: str, verbose: bool = True) -> dict:
+def run_forge(dataset_path: str, target_column: str, verbose: bool = True,
+              dataset_name: str | None = None, owner: str | None = None) -> dict:
     init_db()
     run_id = str(uuid.uuid4())[:8]
-    save_run(run_id, dataset_path, "unknown", target_column)
-    _run_context.update({"run_id": run_id, "dataset_path": dataset_path, "target_column": target_column})
+    save_run(run_id, dataset_name or dataset_path, "unknown", target_column, owner)
+    _run_context.set({"run_id": run_id, "dataset_path": dataset_path, "target_column": target_column})
 
     def log(msg):
         if verbose:
             print(msg)
 
     first_message = (
-        f"Dataset: {dataset_path}\n"
+        f"Dataset: {dataset_name or dataset_path}\n"
         f"Target column: {target_column}\n"
         f"Run ID: {run_id}\n\n"
         "Start by getting the dataset summary, then plan and train the best models. "
@@ -323,7 +325,11 @@ def run_forge(dataset_path: str, target_column: str, verbose: bool = True) -> di
     trained = get_run_models(run_id)
     best = max(trained, key=lambda m: json.loads(m["metrics"]).get("cv_mean", 0)) if trained else None
     if best:
+        task_type = "classification" if json.loads(best["metrics"])["scoring"] == "f1_weighted" else "regression"
+        holdout = finalize_model(best["artifact_path"], dataset_path, target_column, task_type)
+        set_holdout_score(run_id, holdout)
         update_best_model(run_id, best["model_name"], json.loads(best["metrics"])["cv_mean"])
+        log(f"[HOLDOUT] {best['model_name']} on unseen rows: {holdout}")
 
     log(f"\n[DONE] Run {run_id} complete. Tokens: {total_tokens}. Models: {len(trained)}")
 
@@ -334,4 +340,5 @@ def run_forge(dataset_path: str, target_column: str, verbose: bool = True) -> di
         "best_model": best["model_name"] if best else None,
         "best_score": json.loads(best["metrics"])["cv_mean"] if best else None,
         "artifact_path": best["artifact_path"] if best else None,
+        "holdout_score": holdout if best else None,
     }

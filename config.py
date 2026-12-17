@@ -26,7 +26,7 @@ DB_PATH = BASE_DIR / "refinery.db"
 
 ARTIFACTS_DIR.mkdir(exist_ok=True)
 
-GEMINI_MODEL = "gemini-2.0-flash"
+GEMINI_MODEL = _get_env("GEMINI_MODEL", "gemini-3.6-flash")
 
 # Supports multiple keys: GEMINI_API_KEYS=key1,key2,key3
 # Falls back to single GEMINI_API_KEY if that's all that's set
@@ -49,3 +49,4 @@ COMPACTION_THRESHOLD = 50_000
 # ML settings
 MAX_TRAINING_TIME_SECONDS = 300
 CV_FOLDS = 5
+MIN_ROWS_FOR_HOLDOUT = 25

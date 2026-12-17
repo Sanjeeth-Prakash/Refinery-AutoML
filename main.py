@@ -19,6 +19,7 @@ if __name__ == "__main__":
     print(f"Models tried : {result['models_trained']}")
     print(f"Best model   : {result['best_model']}")
     print(f"Best score   : {result['best_score']:.4f}" if result['best_score'] else "Best score   : N/A")
+    print(f"Holdout score: {result['holdout_score']:.4f}" if result['holdout_score'] is not None else "Holdout score: N/A (too few rows)")
     print(f"Artifact     : {result['artifact_path']}")
     print(f"Total tokens : {result['total_tokens']}")
     print("========================================")
